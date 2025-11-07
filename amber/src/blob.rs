@@ -1,45 +1,67 @@
 use hash::Hash;
 use serde::{Serialize, de::DeserializeOwned};
-use std::cell::OnceCell;
-use std::marker::PhantomData;
+use std::sync::OnceLock;
 
 pub struct Blob<T> {
-    bytes: Vec<u8>,
     parent: Option<Hash<T>>,
-    _hash: OnceCell<Hash<T>>,
-    _kind: PhantomData<T>,
+    bytes: OnceLock<Vec<u8>>,
+    hash: OnceLock<Hash<T>>,
+    content: OnceLock<T>,
 }
 
 impl<T: Serialize + DeserializeOwned> Blob<T> {
-    pub fn new(bytes: impl Into<Vec<u8>>) -> Self {
+    fn init() -> Self {
         Self {
-            bytes: bytes.into(),
             parent: None,
-            _hash: OnceCell::new(),
-            _kind: PhantomData,
+            bytes: OnceLock::new(),
+            hash: OnceLock::new(),
+            content: OnceLock::new(),
         }
     }
 
-    pub fn of(content: &T) -> Self {
-        let bytes = bincode::serde::encode_to_vec(content, bincode::config::standard())
-            .expect("failed to serialize");
-
-        Self::new(bytes)
+    pub fn new(bytes: impl Into<Vec<u8>>) -> Self {
+        let blob = Self::init();
+        blob.bytes.set(bytes.into()).expect("failed to set bytes");
+        blob
     }
 
-    pub fn hash(&self) -> Hash<T> {
-        *self._hash.get_or_init(|| Hash::from_bytes(&self.bytes))
-    }
+    pub fn of(content: T) -> Self {
+        let blob = Self::init();
 
-    pub fn content(&self) -> T {
-        let content = bincode::serde::decode_from_slice(&self.bytes, bincode::config::standard())
-            .expect("failed to deserialize")
-            .0;
-        content
+        if blob.content.set(content).is_err() {
+            panic!("failed to set content");
+        }
+
+        blob
     }
 
     pub fn bytes(&self) -> &Vec<u8> {
-        &self.bytes
+        self.bytes.get_or_init(|| {
+            let content = self.content.get().expect("content not set");
+            let bytes = bincode::serde::encode_to_vec(content, bincode::config::standard())
+                .expect("failed to serialize");
+            bytes
+        })
+    }
+
+    pub fn hash(&self) -> &Hash<T> {
+        self.hash.get_or_init(|| Hash::from_bytes(self.bytes()))
+    }
+
+    pub fn content(&self) -> &T {
+        self.content.get_or_init(|| {
+            let bytes = self.bytes.get().expect("bytes not set");
+            let content = bincode::serde::decode_from_slice(bytes, bincode::config::standard())
+                .expect("failed to deserialize")
+                .0;
+            content
+        })
+    }
+}
+
+impl<T: Serialize + DeserializeOwned> From<T> for Blob<T> {
+    fn from(content: T) -> Self {
+        Blob::of(content)
     }
 }
 
@@ -51,11 +73,11 @@ mod blob_tests {
     #[test]
     fn test_blob() {
         let content = "hello, world".to_string();
-        let blob = Blob::of(&content);
-        assert_eq!(blob.content(), content);
+        let blob = Blob::of(content.clone());
+        assert_eq!(blob.content(), &content);
 
         // try struct
-        #[derive(Serialize, Deserialize, Eq, PartialEq, Debug)]
+        #[derive(Serialize, Deserialize, Eq, PartialEq, Debug, Clone)]
         struct Person {
             name: String,
             age: u32,
@@ -79,7 +101,7 @@ mod blob_tests {
             ],
         };
 
-        let blob = Blob::of(&person);
+        let blob = Blob::of(person.clone());
 
         assert_eq!(
             serde_json::to_string(&person).unwrap(),
@@ -106,11 +128,12 @@ mod blob_tests {
             age: 30,
         };
 
-        let h2 = Blob::of(&person2).hash();
+        let blob2 = Blob::of(person2);
+        let h2 = blob2.hash();
         assert_eq!(h1, h2);
 
         let blob3 = Blob::<Person>::new(blob.bytes().clone());
         assert_eq!(blob3.hash(), h1);
-        assert_eq!(blob3.content(), person);
+        assert_eq!(blob3.content(), &person);
     }
 }

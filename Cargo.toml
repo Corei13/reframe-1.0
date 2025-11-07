@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = [ "amber", "jade", "lib/hash","router"]
+members = [ "amber", "jade", "lib/hash","router" ]
 
 [cargo-new]
 vcs = "none"

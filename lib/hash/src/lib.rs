@@ -38,6 +38,12 @@ impl<T> Hash<T> {
     }
 }
 
+impl<T> From<String> for Hash<T> {
+    fn from(hex: String) -> Self {
+        Hash::from_hex(&hex).unwrap()
+    }
+}
+
 impl<T> Serialize for Hash<T> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -83,8 +89,6 @@ impl<T> Clone for Hash<T> {
         Self(self.0, PhantomData)
     }
 }
-
-impl<T> Copy for Hash<T> {}
 
 #[cfg(test)]
 mod tests {
@@ -132,8 +136,5 @@ mod tests {
         let h1 = Hash::<Vec<i128>>::from_str("hello, world");
         let h2 = h1.clone();
         assert_eq!(h1, h2);
-
-        let h3 = h1;
-        assert_eq!(h1, h3);
     }
 }
