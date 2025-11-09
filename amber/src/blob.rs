@@ -45,7 +45,7 @@ impl<T: Serialize + DeserializeOwned> Blob<T> {
     }
 
     pub fn hash(&self) -> &Hash<T> {
-        self.hash.get_or_init(|| Hash::from_bytes(self.bytes()))
+        self.hash.get_or_init(|| Hash::hash(self.bytes()))
     }
 
     pub fn content(&self) -> &T {
@@ -56,6 +56,10 @@ impl<T: Serialize + DeserializeOwned> Blob<T> {
                 .0;
             content
         })
+    }
+
+    pub fn parent(&self) -> Option<&Hash<T>> {
+        self.parent.as_ref()
     }
 }
 

@@ -14,9 +14,13 @@ impl<T> Hash<T> {
         self.0.as_bytes()
     }
 
-    pub fn from_bytes(bytes: &[u8]) -> Self {
+    pub fn hash(bytes: &[u8]) -> Self {
         let hash = blake3::hash(bytes);
         Hash::new(hash)
+    }
+
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Hash::new(blake3::Hash::from_bytes(bytes))
     }
 
     pub fn from_str(s: &str) -> Self {
@@ -125,9 +129,9 @@ mod tests {
     #[test]
     fn test_hash_from_bytes() {
         let data = b"hello, world";
-        let hash = Hash::<Vec<u8>>::from_bytes(data);
+        let hash = Hash::<Vec<u8>>::hash(data);
         // BLAKE3 is deterministic
-        let hash2 = Hash::<Vec<u8>>::from_bytes(data);
+        let hash2 = Hash::<Vec<u8>>::hash(data);
         assert_eq!(hash, hash2);
     }
 

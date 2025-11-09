@@ -1,7 +1,6 @@
 use super::{Blob, BlobStorage};
 use hash::Hash;
 use serde::{Serialize, de::DeserializeOwned};
-use std::future::Future;
 
 pub struct SqliteStorage {
     pool: r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>,
@@ -19,7 +18,7 @@ impl SqliteStorage {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS blob (
-                hash TEXT PRIMARY KEY,
+                hash BLOB PRIMARY KEY,
                 data BLOB NOT NULL,
                 created_at INTEGER NOT NULL DEFAULT (unixepoch())
             )",
@@ -40,53 +39,46 @@ impl SqliteStorage {
 }
 
 impl BlobStorage for SqliteStorage {
-    fn write<T>(&self, blob: Blob<T>) -> impl Future<Output = Hash<T>> + Send + Sync
+    async fn write<T>(&self, blob: Blob<T>) -> Hash<T>
     where
         T: Serialize + DeserializeOwned + Send + Sync + 'static,
     {
-        async move {
-            let pool = self.pool.clone();
-            tokio::task::spawn_blocking(move || {
-                let hash = blob.hash();
-                let hex = hash.to_hex();
-                let bytes = blob.bytes();
+        let pool = self.pool.clone();
+        tokio::task::spawn_blocking(move || {
+            let hash = blob.hash();
+            let hash_bytes = hash.as_bytes();
+            let bytes = blob.bytes();
 
-                let conn = pool.get().expect("failed to get connection");
-                conn.execute(
-                    "INSERT OR IGNORE INTO blob (hash, data) VALUES (?1, ?2)",
-                    rusqlite::params![hex, bytes],
-                )
-                .expect("failed to write blob");
+            let conn = pool.get().expect("failed to get connection");
+            conn.execute(
+                "INSERT OR IGNORE INTO blob (hash, data) VALUES (?1, ?2)",
+                rusqlite::params![hash_bytes, bytes],
+            )
+            .expect("failed to write blob");
 
-                hash.cast()
-            })
-            .await
-            .expect("task failed")
-        }
+            hash.cast()
+        })
+        .await
+        .expect("task failed")
     }
 
-    fn read<T: Serialize + DeserializeOwned + Send + Sync>(
-        &self,
-        hash: &Hash<T>,
-    ) -> impl Future<Output = Blob<T>> + Send + Sync {
-        async move {
-            let pool = self.pool.clone();
-            let hex = hash.to_hex();
+    async fn read<T: Serialize + DeserializeOwned + Send + Sync>(&self, hash: &Hash<T>) -> Blob<T> {
+        let pool = self.pool.clone();
+        let hash_bytes = hash.as_bytes().to_vec();
 
-            let data = tokio::task::spawn_blocking(move || {
-                let conn = pool.get().expect("failed to get connection");
-                conn.query_row(
-                    "SELECT data FROM blob WHERE hash = ?1",
-                    rusqlite::params![hex],
-                    |row| row.get::<_, Vec<u8>>(0),
-                )
-                .expect("failed to read blob")
-            })
-            .await
-            .expect("task failed");
+        let data = tokio::task::spawn_blocking(move || {
+            let conn = pool.get().expect("failed to get connection");
+            conn.query_row(
+                "SELECT data FROM blob WHERE hash = ?1",
+                rusqlite::params![hash_bytes],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .expect("failed to read blob")
+        })
+        .await
+        .expect("task failed");
 
-            Blob::new(data)
-        }
+        Blob::new(data)
     }
 }
 
