@@ -1,0 +1,21 @@
+[package]
+name = "jade"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+diff-match-patch-rs = "0.5.1"
+
+# local dependencies
+hash = { path = "../lib/hash" }
+amber = { path = "../amber" }
+
+# workspace dependencies
+bincode = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+r2d2 = { workspace = true }
+r2d2_sqlite = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

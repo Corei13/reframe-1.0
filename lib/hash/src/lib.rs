@@ -1,9 +1,20 @@
+use bincode::{
+    BorrowDecode, Decode, Encode,
+    de::{BorrowDecoder, Decoder, read::Reader},
+    enc::{Encoder, write::Writer},
+    error::{DecodeError, EncodeError},
+};
 use blake3::HexError;
-use serde::{Deserialize, Serialize};
 use std::{any::type_name, fmt, marker::PhantomData};
 
 #[derive(PartialEq, Eq, Hash)]
 pub struct Hash<T>(blake3::Hash, PhantomData<T>);
+
+impl<T> Clone for Hash<T> {
+    fn clone(&self) -> Self {
+        Self(self.0, PhantomData)
+    }
+}
 
 impl<T> Hash<T> {
     pub fn new(value: blake3::Hash) -> Self {
@@ -48,24 +59,48 @@ impl<T> From<String> for Hash<T> {
     }
 }
 
-impl<T> Serialize for Hash<T> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_bytes(self.as_bytes())
+impl<T> Encode for Hash<T> {
+    fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
+        encoder.writer().write(self.as_bytes())
     }
 }
 
-impl<'d, T> Deserialize<'d> for Hash<T> {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'d>,
-    {
-        let value = <[u8; 32]>::deserialize(deserializer)?;
-        Ok(Self::new(blake3::Hash::from_bytes(value)))
+impl<T, Context> Decode<Context> for Hash<T> {
+    fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        let mut bytes = [0u8; 32];
+        decoder.reader().read(&mut bytes)?;
+        Ok(Hash::new(blake3::Hash::from_bytes(bytes)))
     }
 }
+
+impl<'de, T, Context> BorrowDecode<'de, Context> for Hash<T> {
+    fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
+        decoder: &mut D,
+    ) -> Result<Self, DecodeError> {
+        let mut bytes = [0u8; 32];
+        decoder.reader().read(&mut bytes)?;
+        Ok(Hash::new(blake3::Hash::from_bytes(bytes)))
+    }
+}
+
+// impl<T> Serialize for Hash<T> {
+//     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+//     where
+//         S: serde::Serializer,
+//     {
+//         serializer.serialize_bytes(self.as_bytes())
+//     }
+// }
+
+// impl<'d, T> Deserialize<'d> for Hash<T> {
+//     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+//     where
+//         D: serde::Deserializer<'d>,
+//     {
+//         let value = <[u8; 32]>::deserialize(deserializer)?;
+//         Ok(Self::new(blake3::Hash::from_bytes(value)))
+//     }
+// }
 
 impl<T> fmt::Debug for Hash<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -88,12 +123,6 @@ impl<T> fmt::Debug for Hash<T> {
     }
 }
 
-impl<T> Clone for Hash<T> {
-    fn clone(&self) -> Self {
-        Self(self.0, PhantomData)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,13 +141,13 @@ mod tests {
         assert_eq!(hash1, hash2);
     }
 
-    #[test]
-    fn test_serialize_and_deserialize() {
-        let h1 = Hash::<Vec<i128>>::from_str("hello, world");
-        let s1 = serde_json::to_string(&h1).unwrap();
-        let h2 = serde_json::from_str::<Hash<Vec<i128>>>(&s1).unwrap();
-        assert_eq!(h1, h2);
-    }
+    // #[test]
+    // fn test_serialize_and_deserialize() {
+    //     let h1 = Hash::<Vec<i128>>::from_str("hello, world");
+    //     let s1 = serde_json::to_string(&h1).unwrap();
+    //     let h2 = serde_json::from_str::<Hash<Vec<i128>>>(&s1).unwrap();
+    //     assert_eq!(h1, h2);
+    // }
 
     #[test]
     fn test_debug() {
@@ -139,6 +168,9 @@ mod tests {
     fn test_clone_and_copy() {
         let h1 = Hash::<Vec<i128>>::from_str("hello, world");
         let h2 = h1.clone();
+        let h3 = h1.clone();
         assert_eq!(h1, h2);
+        assert_eq!(h1, h3);
+        assert_eq!(h2, h3);
     }
 }

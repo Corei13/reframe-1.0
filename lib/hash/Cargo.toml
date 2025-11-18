@@ -7,5 +7,4 @@ edition = "2024"
 
 [dependencies]
 blake3 = { version = "1.8.2", features = ["traits-preview"] }
-serde = { workspace = true }
-serde_json = { workspace = true } 
+bincode = { workspace = true }

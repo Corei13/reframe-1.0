@@ -1,26 +1,27 @@
+use crate::Diffable;
+
 use super::{Blob, BlobStorage};
+use bincode::{Decode, Encode};
 use hash::Hash;
-use serde::{Serialize, de::DeserializeOwned};
+pub use r2d2_sqlite::SqliteConnectionManager;
 
 pub struct SqliteStorage {
-    pool: r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>,
+    pool: r2d2::Pool<SqliteConnectionManager>,
 }
 
 impl SqliteStorage {
-    fn new(
-        manager: r2d2_sqlite::SqliteConnectionManager,
+    pub fn new(
+        pool: r2d2::Pool<SqliteConnectionManager>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let pool = r2d2::Pool::new(manager)?;
-
         // Initialize the schema
         let conn = pool.get()?;
 
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS blob (
-                hash BLOB PRIMARY KEY,
-                data BLOB NOT NULL,
-                created_at INTEGER NOT NULL DEFAULT (unixepoch())
+                hash BLOB PRIMARY KEY NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                data BLOB NOT NULL
             )",
             [],
         )?;
@@ -30,18 +31,21 @@ impl SqliteStorage {
     }
 
     pub fn memory() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::new(r2d2_sqlite::SqliteConnectionManager::memory())
+        Self::new(r2d2::Pool::new(SqliteConnectionManager::memory())?)
     }
 
     pub fn file(path: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::new(r2d2_sqlite::SqliteConnectionManager::file(path))
+        Self::new(r2d2::Pool::new(SqliteConnectionManager::file(path))?)
     }
 }
 
 impl BlobStorage for SqliteStorage {
-    async fn write<T>(&self, blob: Blob<T>) -> Hash<T>
+    async fn write<T>(
+        &self,
+        blob: Blob<T>,
+    ) -> Result<Hash<T>, Box<dyn std::error::Error + Send + Sync>>
     where
-        T: Serialize + DeserializeOwned + Send + Sync + 'static,
+        T: Encode + Decode<()> + Send + Sync + 'static,
     {
         let pool = self.pool.clone();
         tokio::task::spawn_blocking(move || {
@@ -56,29 +60,51 @@ impl BlobStorage for SqliteStorage {
             )
             .expect("failed to write blob");
 
-            hash.cast()
+            hash.clone()
         })
         .await
-        .expect("task failed")
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
     }
 
-    async fn read<T: Serialize + DeserializeOwned + Send + Sync>(&self, hash: &Hash<T>) -> Blob<T> {
-        let pool = self.pool.clone();
-        let hash_bytes = hash.as_bytes().to_vec();
+    // add a warning to make it fast later
+    #[warn(unoptimized)]
+    async fn read_many<T>(
+        &self,
+        hashes: Vec<Hash<T>>,
+    ) -> Vec<Result<Blob<T>, Box<dyn std::error::Error + Send + Sync>>>
+    where
+        T: Diffable + Send + Sync,
+    {
+        let futures = hashes
+            .iter()
+            .map(|hash| {
+                let pool = self.pool.clone();
+                let hash_bytes = hash.as_bytes().to_vec();
 
-        let data = tokio::task::spawn_blocking(move || {
-            let conn = pool.get().expect("failed to get connection");
-            conn.query_row(
-                "SELECT data FROM blob WHERE hash = ?1",
-                rusqlite::params![hash_bytes],
-                |row| row.get::<_, Vec<u8>>(0),
-            )
-            .expect("failed to read blob")
-        })
-        .await
-        .expect("task failed");
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        let conn = pool.get().expect("failed to get connection");
+                        let bytes = conn
+                            .query_row(
+                                "SELECT data FROM blob WHERE hash = ?1",
+                                rusqlite::params![hash_bytes],
+                                |row| row.get::<_, Vec<u8>>(0),
+                            )
+                            .expect("failed to read blob");
 
-        Blob::new(data)
+                        bytes
+                    })
+                    .await
+                    .expect("task failed")
+                }
+            })
+            .collect::<Vec<_>>();
+
+        futures::future::join_all(futures)
+            .await
+            .into_iter()
+            .map(move |bytes| Ok(Blob::new(bytes)))
+            .collect()
     }
 }
 
