@@ -1,0 +1,18 @@
+# copied from https://github.com/liushuyu/xdelta3-rs/blob/master/build.rs
+
+[package]
+name = "xdelta"
+version = "0.1.0"
+edition = "2024"
+
+exclude = [
+    "xdelta/xdelta/py-compile"
+]
+
+[dependencies]
+libc = "0.2"
+
+[build-dependencies]
+bindgen = "0.72.1"
+cc = "1.2.46"
+rand = { workspace = true }
