@@ -9,6 +9,7 @@ futures = { workspace = true }
 r2d2 = { workspace = true }
 r2d2_sqlite = { workspace = true }
 hash = { path = "../lib/hash" }
+xdelta = { path = "../lib/xdelta" }
 tokio = { workspace = true }
 # "modern_sqlite": need sqlite >= 3.49.0 for some db configs
 rusqlite = { version = "0.37.0", features = ["unlock_notify", "bundled", "session", "modern_sqlite", "limits"] }

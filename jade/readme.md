@@ -6,6 +6,7 @@
 - [] explore diff algorithms, including binary delta
 - [] ability to switch delta algorithm
 - [] ability to store large files
+- [] explore zstd
 
 ### questions
 

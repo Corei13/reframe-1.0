@@ -6,35 +6,73 @@ use std::future::Future;
 pub mod sqlite;
 
 pub mod delta {
-    use super::{Decode, Diffable, Encode};
+    use super::{Blob, Decode, Diffable, Encode};
+
+    pub trait Algorithm {
+        fn compute_diff<T: Diffable>(this: &T, that: &T) -> Option<Self>
+        where
+            Self: Sized;
+        fn apply_patch<T: Diffable>(base: &T, delta: &[Self]) -> Option<T>;
+    }
+
+    impl Algorithm for TextDelta {
+        fn compute_diff<T: Diffable>(this: &T, that: &T) -> Option<Self> {
+            let bytes = xdelta::encode(&Blob::encode(this), &Blob::encode(that));
+            bytes.map(|bytes| TextDelta::XDelta(bytes))
+        }
+
+        fn apply_patch<T: Diffable>(base: &T, delta: &[Self]) -> Option<T> {
+            // get the bytes
+
+            todo!()
+        }
+    }
 
     /// DO NOT change enum order
     /// DO NOT change existing variants already in use
     /// ONLY add new variants at the end
 
-    #[derive(Encode, Decode)]
+    #[derive(Encode, Decode, PartialEq, Eq, Debug)]
     pub enum TextDelta {
         XDelta(Vec<u8>),
     }
 
     impl Diffable for TextDelta {
         type Delta = Self;
+
+        // fn diff(&self, _other: &Self) -> Option<Self> {
+        //     let delta = xdelta::encode(&Blob::encode(self), &Blob::encode(_other));
+
+        //     delta.map(|bytes| Blob::decode(&bytes))
+        // }
+
+        // fn apply(&self, _deltas: &Vec<&Self>) -> Self {
+        //     todo!()
+        // }
     }
 }
 
+use delta::Algorithm;
+
 pub trait Diffable: Encode + Decode<()> + Send + Sync {
     /// The type representing a delta/diff between two values
-    type Delta: Diffable<Delta = Self::Delta>;
+    type Delta: Diffable<Delta = Self::Delta> + delta::Algorithm;
 
     /// Compute the difference between self and other
     /// return None if we shouldn't store a diff
-    fn diff(&self, _other: &Self) -> Option<Self::Delta> {
-        todo!("implement diff")
+    fn diff(
+        left: &Blob<Self>,
+        right: &Blob<Self>,
+    ) -> Result<Blob<Self::Delta>, Box<dyn std::error::Error + Send + Sync>> {
+        todo!()
     }
 
     // Apply a delta to self, producing a new value
-    fn apply(&self, _deltas: &Vec<&Self::Delta>) -> Self {
-        todo!("implement apply")
+    fn apply(
+        base: &Blob<Self>,
+        deltas: &[Blob<Self::Delta>],
+    ) -> Result<Blob<Self>, Box<dyn std::error::Error + Send + Sync>> {
+        todo!()
     }
 }
 

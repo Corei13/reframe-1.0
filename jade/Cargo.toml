@@ -16,6 +16,8 @@ tokio = { workspace = true }
 futures = { workspace = true }
 r2d2 = { workspace = true }
 r2d2_sqlite = { workspace = true }
+rand = { workspace = true } 
+
 
 [dev-dependencies]
 tempfile = { workspace = true }

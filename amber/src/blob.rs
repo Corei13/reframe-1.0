@@ -19,6 +19,19 @@ impl<T: Encode + Decode<()>> Blob<T> {
         }
     }
 
+    pub fn with_parent(self, parent: Hash<T>) -> Self {
+        if self.parent.is_some() {
+            panic!("parent is None");
+        }
+
+        Self {
+            parent: Some(parent),
+            bytes: self.bytes,
+            hash: self.hash,
+            content: self.content,
+        }
+    }
+
     pub fn new(bytes: impl Into<Vec<u8>>) -> Self {
         let blob = Self::init();
         blob.bytes.set(bytes.into()).expect("failed to set bytes");
